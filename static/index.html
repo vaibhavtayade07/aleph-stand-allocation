@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stand allocation</title>
+<style>
+  :root { --plb: #2563eb; --remote: #64748b; --bad: #dc2626; --line: #e2e8f0; --muted: #64748b; }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; color: #0f172a; background: #fff; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 8px; }
+  .muted { color: var(--muted); }
+  .kpis { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 140px; }
+  .kpi b { display: block; font-size: 22px; }
+  .timeline { position: relative; }
+  .row { display: flex; align-items: center; height: 30px; border-bottom: 1px solid var(--line); }
+  .label { width: 90px; flex: none; font-weight: 600; }
+  .label small { font-weight: 400; color: var(--muted); }
+  .track { position: relative; flex: 1; height: 22px; }
+  .bar { position: absolute; top: 0; height: 22px; border-radius: 4px; color: #fff; font-size: 11px;
+         padding: 0 4px; overflow: hidden; white-space: nowrap; line-height: 22px; box-sizing: border-box; }
+  .PLB .bar { background: var(--plb); }
+  .REMOTE .bar { background: var(--remote); }
+  .axis { display: flex; margin-left: 90px; color: var(--muted); font-size: 11px; position: relative; height: 16px; }
+  .axis span { position: absolute; transform: translateX(-50%); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); }
+  .dropped { color: var(--bad); font-weight: 600; }
+  .fixed { color: #b45309; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Stand allocation</h1>
+<div class="muted" id="settings"></div>
+<div class="kpis" id="kpis"></div>
+
+<h2>Timeline per stand <span class="muted">(blue = PLB, grey = remote; bars clipped to the window)</span></h2>
+<div class="axis" id="axis"></div>
+<div class="timeline" id="timeline"></div>
+
+<h2>Unassigned flights</h2>
+<table id="unassigned"><thead><tr><th>Flight</th><th>Size</th><th>Arrival</th><th>Reason</th></tr></thead><tbody></tbody></table>
+
+<h2>Data issues</h2>
+<table id="issues"><thead><tr><th>Line</th><th>Action</th><th>Row</th><th>Reasons</th></tr></thead><tbody></tbody></table>
+
+<script>
+const WINDOW_START_H = 6, WINDOW_END_H = 12;  // display only; the API is the source of truth
+const hhmm = iso => iso.slice(11, 16);
+const hours = iso => { const d = new Date(iso); return d.getUTCHours() + d.getUTCMinutes() / 60; };
+const pct = h => 100 * (Math.min(Math.max(h, WINDOW_START_H), WINDOW_END_H) - WINDOW_START_H) / (WINDOW_END_H - WINDOW_START_H);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function main() {
+  const [allocs, stands, metrics, issues] = await Promise.all(
+    ["/allocations", "/stands", "/metrics", "/data-issues"].map(u => fetch(u).then(r => r.json())));
+
+  document.getElementById("settings").textContent =
+    `Window ${metrics.settings.window_utc} UTC · buffer ${metrics.settings.buffer_minutes} min`;
+  const kpis = [
+    ["Assigned", `${metrics.assignment_rate.assigned}/${metrics.assignment_rate.valid_flights}`],
+    ["On PLB", `${metrics.plb_share.value_pct}%`],
+    ["Unassigned", metrics.unassigned.count],
+    ["PLB utilisation", `${metrics.stand_utilisation.per_type_pct.PLB}%`],
+    ["Peak demand", `${metrics.peak_ground_demand.peak_aircraft} aircraft at ${metrics.peak_ground_demand.peak_at} (${metrics.peak_ground_demand.total_stands} stands)`],
+    ["Rows dropped", `${metrics.data_quality.dropped} of ${metrics.data_quality.flight_rows_read}`],
+  ];
+  document.getElementById("kpis").innerHTML =
+    kpis.map(([k, v]) => `<div class="kpi"><span class="muted">${k}</span><b>${esc(v)}</b></div>`).join("");
+
+  const axis = document.getElementById("axis");
+  for (let h = WINDOW_START_H; h <= WINDOW_END_H; h++)
+    axis.innerHTML += `<span style="left:${pct(h)}%">${String(h).padStart(2, "0")}:00</span>`;
+
+  document.getElementById("timeline").innerHTML = stands.map(s => {
+    const bars = allocs.filter(a => a.stand_id === s.stand_id).map(a => {
+      const left = pct(hours(a.arrival_time)), right = pct(hours(a.departure_time));
+      const title = `${a.flight_id} (${a.aircraft_size}) ${hhmm(a.arrival_time)}-${hhmm(a.departure_time)}`;
+      return `<div class="bar" title="${esc(title)}" style="left:${left}%;width:${right - left}%">${esc(a.flight_id)}</div>`;
+    }).join("");
+    return `<div class="row ${s.stand_type}"><div class="label">${s.stand_id} <small>${s.max_size}</small></div><div class="track">${bars}</div></div>`;
+  }).join("");
+
+  document.querySelector("#unassigned tbody").innerHTML = allocs.filter(a => a.status === "unassigned")
+    .map(a => `<tr><td>${esc(a.flight_id)}</td><td>${a.aircraft_size}</td><td>${hhmm(a.arrival_time)}</td><td>${esc(a.reason)}</td></tr>`)
+    .join("") || `<tr><td colspan="4" class="muted">None</td></tr>`;
+
+  document.querySelector("#issues tbody").innerHTML = issues.map(i =>
+    `<tr><td>${i.file}:${i.line}</td><td class="${i.action}">${i.action}</td>` +
+    `<td><code>${esc(Object.values(i.row).join(", "))}</code></td><td>${i.reasons.map(esc).join("<br>")}</td></tr>`).join("");
+}
+main();
+</script>
+</body>
+</html>
