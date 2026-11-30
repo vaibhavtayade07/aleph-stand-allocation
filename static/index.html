@@ -5,46 +5,109 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stand allocation</title>
 <style>
-  :root { --plb: #2563eb; --remote: #64748b; --bad: #dc2626; --line: #e2e8f0; --muted: #64748b; }
-  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; color: #0f172a; background: #fff; }
+  :root { --plb: #2563eb; --remote: #64748b; --bad: #dc2626; --warn: #b45309; --line: #e2e8f0;
+          --muted: #64748b; --soft: #f8fafc; --peak: #f59e0b; }
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 24px; color: #0f172a; background: #fff; }
   h1 { font-size: 20px; margin: 0 0 4px; }
-  h2 { font-size: 15px; margin: 28px 0 8px; }
+  h2 { font-size: 16px; margin: 32px 0 4px; }
   .muted { color: var(--muted); }
-  .kpis { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
-  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 140px; }
-  .kpi b { display: block; font-size: 22px; }
-  .timeline { position: relative; }
-  .row { display: flex; align-items: center; height: 30px; border-bottom: 1px solid var(--line); }
-  .label { width: 90px; flex: none; font-weight: 600; }
-  .label small { font-weight: 400; color: var(--muted); }
-  .track { position: relative; flex: 1; height: 22px; }
-  .bar { position: absolute; top: 0; height: 22px; border-radius: 4px; color: #fff; font-size: 11px;
-         padding: 0 4px; overflow: hidden; white-space: nowrap; line-height: 22px; box-sizing: border-box; }
-  .PLB .bar { background: var(--plb); }
-  .REMOTE .bar { background: var(--remote); }
-  .axis { display: flex; margin-left: 90px; color: var(--muted); font-size: 11px; position: relative; height: 16px; }
-  .axis span { position: absolute; transform: translateX(-50%); }
+  .sub { color: var(--muted); margin: 0 0 10px; }
+  .help { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 14px; }
+  .help ul { margin: 6px 0 0; padding-left: 18px; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+  .sw-buffer { background: repeating-linear-gradient(45deg, #94a3b8 0 3px, #e2e8f0 3px 6px); }
+  .sw-unassigned { border: 2px dashed var(--bad); width: 10px; height: 10px; }
+  .sw-peak { background: var(--peak); width: 3px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
+  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+  .kpi b { display: block; font-size: 22px; margin: 2px 0; }
+  .kpi small { color: var(--muted); display: block; }
+  .layout { display: grid; grid-template-columns: 1fr 300px; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .scroll { overflow-x: auto; }
+  .timeline { min-width: 640px; position: relative; }
+  .row { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
+  .label { width: 120px; flex: none; padding: 4px 0; line-height: 1.2; }
+  .label b { display: block; }
+  .label small { color: var(--muted); }
+  .track { position: relative; flex: 1; min-height: 34px; }
+  .util { width: 48px; flex: none; text-align: right; color: var(--muted); font-size: 12px; align-self: center; }
+  .bar { position: absolute; height: 24px; border: 0; border-radius: 4px; color: #fff; font: 600 11px system-ui, sans-serif;
+         padding: 0 4px; overflow: hidden; white-space: nowrap; text-align: left; cursor: pointer; box-sizing: border-box; }
+  .bar.PLB { background: var(--plb); }
+  .bar.REMOTE { background: var(--remote); }
+  .bar.unassigned { background: #fff; color: var(--bad); border: 2px dashed var(--bad); }
+  .bar.sel, .bar:focus-visible { outline: 3px solid #0f172a; outline-offset: 1px; z-index: 2; }
+  .buffer { position: absolute; height: 24px; border-radius: 0 4px 4px 0; pointer-events: none;
+            background: repeating-linear-gradient(45deg, #94a3b8 0 3px, #e2e8f0 3px 6px); opacity: .7; }
+  .row.unassigned-row { background: #fef2f2; }
+  .axis { position: relative; height: 34px; margin-left: 120px; margin-right: 48px; color: var(--muted); font-size: 11px; }
+  .axis span { position: absolute; top: 16px; transform: translateX(-50%); }
+  .gridline, .peakline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); pointer-events: none; }
+  .peakline { width: 2px; background: var(--peak); z-index: 1; }
+  .axis .peaktag { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px; color: var(--warn); font-weight: 600; white-space: nowrap; }
+  .gridwrap { position: absolute; top: 0; bottom: 0; left: 120px; right: 48px; pointer-events: none; }
+  .panel { position: sticky; top: 16px; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; background: var(--soft); }
+  .panel h3 { margin: 0 0 8px; font-size: 15px; }
+  .panel dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; }
+  .panel dt { color: var(--muted); }
+  .panel dd { margin: 0; }
+  .reason { margin-top: 10px; padding: 8px 10px; background: #fff; border-left: 3px solid var(--plb); border-radius: 4px; }
+  .reason.bad { border-left-color: var(--bad); }
   table { border-collapse: collapse; width: 100%; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-weight: 600; color: var(--muted); }
-  .dropped { color: var(--bad); font-weight: 600; }
-  .fixed { color: #b45309; font-weight: 600; }
+  tr.click { cursor: pointer; }
+  tr.click:hover { background: var(--soft); }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .badge.dropped { background: #fee2e2; color: var(--bad); }
+  .badge.fixed { background: #fef3c7; color: var(--warn); }
+  .bad-val { color: var(--bad); font-weight: 600; }
+  code { font-size: 12px; }
 </style>
 </head>
 <body>
 <h1>Stand allocation</h1>
 <div class="muted" id="settings"></div>
+
+<div class="help">
+  <b>How to read this page</b>
+  <ul>
+    <li>Each arriving aircraft needs a <b>stand</b> (a parking spot) from arrival until departure.</li>
+    <li><span class="swatch" style="background:var(--plb)"></span><b>PLB</b> stands have a jet bridge straight to the terminal, so they are preferred.
+        <span class="swatch" style="background:var(--remote)"></span><b>Remote</b> stands are out on the apron; passengers take a bus.</li>
+    <li>Aircraft size: <b>S</b> small, <b>M</b> medium, <b>L</b> large. A stand marked "up to M" takes S and M aircraft, not L.</li>
+    <li><span class="swatch sw-buffer"></span><b>Buffer</b>: after an aircraft leaves, the stand stays blocked for <span class="bufmin">15</span> min before the next one can park.</li>
+    <li><span class="swatch sw-unassigned"></span>Red dashed bars are flights that got <b>no stand</b>.
+        <span class="swatch sw-peak"></span>The orange line marks the busiest moment.</li>
+    <li><b>Click any bar or table row</b> to see why the flight got that stand, or no stand.</li>
+  </ul>
+</div>
+
+<h2>Summary</h2>
 <div class="kpis" id="kpis"></div>
 
-<h2>Timeline per stand <span class="muted">(blue = PLB, grey = remote; bars clipped to the window)</span></h2>
-<div class="axis" id="axis"></div>
-<div class="timeline" id="timeline"></div>
+<h2>Timeline per stand</h2>
+<p class="sub">Times in UTC. The % on the right is how much of the 6-hour window that stand has an aircraft on it.</p>
+<div class="layout">
+  <div class="scroll">
+    <div class="axis" id="axis"></div>
+    <div class="timeline" id="timeline"></div>
+  </div>
+  <aside class="panel" id="panel" aria-live="polite">
+    <h3>Flight details</h3>
+    <p class="muted">Click a bar on the timeline or a row in a table.</p>
+  </aside>
+</div>
 
-<h2>Unassigned flights</h2>
-<table id="unassigned"><thead><tr><th>Flight</th><th>Size</th><th>Arrival</th><th>Reason</th></tr></thead><tbody></tbody></table>
+<h2>Flights with no stand</h2>
+<p class="sub">Every stand big enough was busy (or in its buffer) when these aircraft arrived.</p>
+<table id="unassigned"><thead><tr><th>Flight</th><th>Size</th><th>On ground</th><th>Why no stand</th></tr></thead><tbody></tbody></table>
 
-<h2>Data issues</h2>
-<table id="issues"><thead><tr><th>Line</th><th>Action</th><th>Row</th><th>Reasons</th></tr></thead><tbody></tbody></table>
+<h2>Problems found in the input file</h2>
+<p class="sub"><span class="badge fixed">fixed</span> the row was corrected and used.
+  <span class="badge dropped">dropped</span> the row could not be trusted and was ignored.</p>
+<table id="issues"><thead><tr><th>Line in file</th><th>Result</th><th>Flight</th><th>Size</th><th>Arrival (UTC)</th><th>Departure (UTC)</th><th>What was wrong</th></tr></thead><tbody></tbody></table>
 
 <script>
 const WINDOW_START_H = 6, WINDOW_END_H = 12;  // display only; the API is the source of truth
@@ -52,44 +115,143 @@ const hhmm = iso => iso.slice(11, 16);
 const hours = iso => { const d = new Date(iso); return d.getUTCHours() + d.getUTCMinutes() / 60; };
 const pct = h => 100 * (Math.min(Math.max(h, WINDOW_START_H), WINDOW_END_H) - WINDOW_START_H) / (WINDOW_END_H - WINDOW_START_H);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const SIZE = { S: "small", M: "medium", L: "large" };
+const TYPE = { PLB: "PLB (jet bridge)", REMOTE: "Remote (bus)" };
+const BAR_H = 24, LANE_GAP = 4;
+
+// Readable "2027-01-15T08:00:00Z" -> "08:00"; anything unparseable is shown as typed, in quotes.
+const niceTime = v => { const m = /^\d{4}-\d\d-\d\dT(\d\d:\d\d)/.exec(v); return m ? m[1] : `"${v}"`; };
+// The API's issue text is exact but technical (and tests pin it), so it is reworded for display only.
+const plain = r => r
+  .replace(/'(\d{4}-\d\d-\d\dT(\d\d:\d\d)[^']*)'/g, "$2")
+  .replace(/\bflight_id\b/g, "flight number").replace(/\baircraft_size\b/g, "aircraft size")
+  .replace(/\barrival_time\b/g, "arrival time").replace(/\bdeparture_time\b/g, "departure time")
+  .replace(/:\s*'([^']*)' is not a valid ISO-8601 time/, ' "$1" is not a readable time')
+  .replace(/:\s*(\d\d:\d\d) had no timezone; assumed UTC/, " $1 had no time zone, so UTC was assumed")
+  .replace(/' normalised to '/, "' was cleaned up to '")
+  .replace(/^duplicate flight number; already accepted from line (\d+)/, "same flight number already used on line $1")
+  .replace(/\(zero ground time\)/, "(the aircraft would be on the ground for 0 minutes)")
+  .replace(/^(\w)/, c => c.toUpperCase());
+
+let allocs = [], standById = {}, bufferMin = 15;
+
+// Overlapping flights in one row (only the unassigned row) go in separate lanes.
+function lanes(items) {
+  const ends = [];
+  return items.map(a => {
+    const start = hours(a.arrival_time);
+    let i = ends.findIndex(e => e <= start);
+    if (i < 0) { i = ends.length; ends.push(0); }
+    ends[i] = hours(a.departure_time);
+    return i;
+  });
+}
+
+function barsHtml(items, withBuffer) {
+  const lane = lanes(items);
+  return items.map((a, k) => {
+    const left = pct(hours(a.arrival_time)), right = pct(hours(a.departure_time));
+    const top = 5 + lane[k] * (BAR_H + LANE_GAP);
+    const cls = a.status === "assigned" ? a.stand_type : "unassigned";
+    const label = `${a.flight_id} (${a.aircraft_size}) ${hhmm(a.arrival_time)}–${hhmm(a.departure_time)}`;
+    const buf = withBuffer
+      ? `<div class="buffer" style="top:${top}px;left:${right}%;width:${pct(hours(a.departure_time) + bufferMin / 60) - right}%"></div>` : "";
+    return `${buf}<button class="bar ${cls}" data-id="${esc(a.flight_id)}" title="${esc(label)}" aria-label="${esc(label)}"
+      style="top:${top}px;left:${left}%;width:${Math.max(right - left, 0.8)}%">${esc(a.flight_id)}</button>`;
+  }).join("");
+}
+
+function select(id) {
+  const a = allocs.find(x => x.flight_id === id);
+  if (!a) return;
+  document.querySelectorAll(".bar.sel").forEach(b => b.classList.remove("sel"));
+  const bar = document.querySelector(`.bar[data-id="${CSS.escape(id)}"]`);
+  if (bar) { bar.classList.add("sel"); bar.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  const s = a.stand_id && standById[a.stand_id];
+  const ok = a.status === "assigned";
+  document.getElementById("panel").innerHTML = `
+    <h3>${esc(a.flight_id)}</h3>
+    <dl>
+      <dt>Aircraft</dt><dd>${a.aircraft_size} (${SIZE[a.aircraft_size] || ""})</dd>
+      <dt>On ground</dt><dd>${hhmm(a.arrival_time)} – ${hhmm(a.departure_time)} UTC</dd>
+      <dt>Result</dt><dd>${ok ? "Got a stand" : '<span class="bad-val">No stand</span>'}</dd>
+      ${ok ? `<dt>Stand</dt><dd>${esc(a.stand_id)}, ${TYPE[a.stand_type]}${s ? `, up to ${s.max_size}` : ""}</dd>
+              <dt>Blocked until</dt><dd>${hhmm(new Date(new Date(a.departure_time).getTime() + bufferMin * 60000).toISOString())} (incl. buffer)</dd>` : ""}
+    </dl>
+    <div class="reason ${ok ? "" : "bad"}"><b>Why:</b> ${esc(a.reason)}</div>`;
+}
 
 async function main() {
-  const [allocs, stands, metrics, issues] = await Promise.all(
+  const res = await Promise.all(
     ["/allocations", "/stands", "/metrics", "/data-issues"].map(u => fetch(u).then(r => r.json())));
+  allocs = res[0];
+  const [, stands, metrics, issues] = res;
+  stands.forEach(s => standById[s.stand_id] = s);
+  bufferMin = metrics.settings.buffer_minutes;
+  document.querySelectorAll(".bufmin").forEach(e => e.textContent = bufferMin);
 
   document.getElementById("settings").textContent =
-    `Window ${metrics.settings.window_utc} UTC · buffer ${metrics.settings.buffer_minutes} min`;
+    `Planning window ${metrics.settings.window_utc} UTC · buffer between aircraft ${bufferMin} min`;
+
+  const ar = metrics.assignment_rate, pb = metrics.plb_share, pk = metrics.peak_ground_demand, dq = metrics.data_quality;
   const kpis = [
-    ["Assigned", `${metrics.assignment_rate.assigned}/${metrics.assignment_rate.valid_flights}`],
-    ["On PLB", `${metrics.plb_share.value_pct}%`],
-    ["Unassigned", metrics.unassigned.count],
-    ["PLB utilisation", `${metrics.stand_utilisation.per_type_pct.PLB}%`],
-    ["Peak demand", `${metrics.peak_ground_demand.peak_aircraft} aircraft at ${metrics.peak_ground_demand.peak_at} (${metrics.peak_ground_demand.total_stands} stands)`],
-    ["Rows dropped", `${metrics.data_quality.dropped} of ${metrics.data_quality.flight_rows_read}`],
+    ["Flights with a stand", `${ar.assigned} of ${ar.valid_flights}`, `${ar.value_pct}% of valid flights got a stand.`],
+    ["Flights with no stand", metrics.unassigned.count, "Higher is worse. Listed below with the reason."],
+    ["Flights at a jet bridge", `${pb.flights_on_plb} (${pb.value_pct}%)`, `Only ${pk.plb_stands} of ${pk.total_stands} stands have a bridge, so not everyone can.`],
+    ["Jet bridge stands busy", `${metrics.stand_utilisation.per_type_pct.PLB}%`, `Share of the window bridge stands are in use (remote: ${metrics.stand_utilisation.per_type_pct.REMOTE}%).`],
+    ["Busiest moment", `${pk.peak_aircraft} aircraft at ${pk.peak_at}`, `Against ${pk.total_stands} stands in total; this is when flights miss out.`],
+    ["Input rows ignored", `${dq.dropped} of ${dq.flight_rows_read}`, `${dq.kept_after_fix} more rows were fixed and used. See the bottom table.`],
   ];
-  document.getElementById("kpis").innerHTML =
-    kpis.map(([k, v]) => `<div class="kpi"><span class="muted">${k}</span><b>${esc(v)}</b></div>`).join("");
+  document.getElementById("kpis").innerHTML = kpis.map(([k, v, hint]) =>
+    `<div class="kpi"><span class="muted">${k}</span><b>${esc(v)}</b><small>${esc(hint)}</small></div>`).join("");
 
-  const axis = document.getElementById("axis");
-  for (let h = WINDOW_START_H; h <= WINDOW_END_H; h++)
-    axis.innerHTML += `<span style="left:${pct(h)}%">${String(h).padStart(2, "0")}:00</span>`;
+  let axis = "", grid = "";
+  for (let h = WINDOW_START_H; h <= WINDOW_END_H; h++) {
+    axis += `<span style="left:${pct(h)}%">${String(h).padStart(2, "0")}:00</span>`;
+    grid += `<div class="gridline" style="left:${pct(h)}%"></div>`;
+  }
+  const [ph, pm] = pk.peak_at.split(":").map(Number);
+  const peakLeft = pct(ph + pm / 60);
+  axis += `<span class="peaktag" style="left:${peakLeft}%">busiest ${pk.peak_at}</span>`;
+  grid += `<div class="peakline" style="left:${peakLeft}%"></div>`;
+  document.getElementById("axis").innerHTML = axis;
 
-  document.getElementById("timeline").innerHTML = stands.map(s => {
-    const bars = allocs.filter(a => a.stand_id === s.stand_id).map(a => {
-      const left = pct(hours(a.arrival_time)), right = pct(hours(a.departure_time));
-      const title = `${a.flight_id} (${a.aircraft_size}) ${hhmm(a.arrival_time)}-${hhmm(a.departure_time)}`;
-      return `<div class="bar" title="${esc(title)}" style="left:${left}%;width:${right - left}%">${esc(a.flight_id)}</div>`;
+  const util = metrics.stand_utilisation.per_stand_pct;
+  const rows = stands.map(s => {
+    const mine = allocs.filter(a => a.stand_id === s.stand_id);
+    return `<div class="row"><div class="label"><b>${s.stand_id}</b><small>${s.stand_type === "PLB" ? "PLB" : "Remote"} · up to ${s.max_size}</small></div>
+      <div class="track">${barsHtml(mine, true)}</div><div class="util">${util[s.stand_id] ?? 0}%</div></div>`;
+  });
+  const un = allocs.filter(a => a.status === "unassigned");
+  if (un.length) {
+    const n = Math.max(...lanes(un)) + 1;
+    rows.push(`<div class="row unassigned-row"><div class="label"><b class="bad-val">No stand</b><small>${un.length} flights</small></div>
+      <div class="track" style="min-height:${10 + n * (BAR_H + LANE_GAP)}px">${barsHtml(un, false)}</div><div class="util"></div></div>`);
+  }
+  document.getElementById("timeline").innerHTML = `<div class="gridwrap">${grid}</div>` + rows.join("");
+  document.getElementById("timeline").addEventListener("click", e => {
+    const b = e.target.closest(".bar"); if (b) select(b.dataset.id);
+  });
+
+  document.querySelector("#unassigned tbody").innerHTML = un.map(a =>
+    `<tr class="click" data-id="${esc(a.flight_id)}"><td><b>${esc(a.flight_id)}</b></td><td>${a.aircraft_size}</td>
+     <td>${hhmm(a.arrival_time)}–${hhmm(a.departure_time)}</td><td>${esc(a.reason)}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="muted">None. Every flight got a stand.</td></tr>`;
+  document.querySelector("#unassigned tbody").addEventListener("click", e => {
+    const r = e.target.closest("tr[data-id]"); if (r) select(r.dataset.id);
+  });
+
+  const cols = ["flight_id", "aircraft_size", "arrival_time", "departure_time"];
+  document.querySelector("#issues tbody").innerHTML = issues.map(i => {
+    const flagged = i.reasons.join(" ");
+    const cells = cols.map(c => {
+      const v = i.row[c] ?? "";
+      const bad = flagged.includes(c.split("_")[0]);  // "flight", "aircraft", "arrival", "departure"
+      return `<td class="${bad ? "bad-val" : ""}">${v === "" ? "(blank)" : esc(c.endsWith("_time") ? niceTime(v) : v)}</td>`;
     }).join("");
-    return `<div class="row ${s.stand_type}"><div class="label">${s.stand_id} <small>${s.max_size}</small></div><div class="track">${bars}</div></div>`;
-  }).join("");
-
-  document.querySelector("#unassigned tbody").innerHTML = allocs.filter(a => a.status === "unassigned")
-    .map(a => `<tr><td>${esc(a.flight_id)}</td><td>${a.aircraft_size}</td><td>${hhmm(a.arrival_time)}</td><td>${esc(a.reason)}</td></tr>`)
-    .join("") || `<tr><td colspan="4" class="muted">None</td></tr>`;
-
-  document.querySelector("#issues tbody").innerHTML = issues.map(i =>
-    `<tr><td>${i.file}:${i.line}</td><td class="${i.action}">${i.action}</td>` +
-    `<td><code>${esc(Object.values(i.row).join(", "))}</code></td><td>${i.reasons.map(esc).join("<br>")}</td></tr>`).join("");
+    return `<tr><td title="${esc(i.file)}">Line ${i.line}</td><td><span class="badge ${i.action}">${i.action}</span></td>${cells}
+      <td>${i.reasons.map(r => esc(plain(r))).join("<br>")}</td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="muted">No problems found.</td></tr>`;
 }
 main();
 </script>

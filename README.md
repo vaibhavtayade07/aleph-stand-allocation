@@ -210,6 +210,12 @@ in a browser to check that it rendered.
   which was confusing. It was simplified to a single `free_from` dict.
 - One test checked for "5 different kinds of bad row" by splitting reason strings on `'` and `:`.
   That was fragile, and it was replaced with a direct distinctness check.
+- The first version of the page was hard to read: raw timestamps, field names like `flight_id`,
+  no legend, and reasons shown only for unassigned flights. In a later session it was reworked:
+  a "how to read this page" box, plain-language summary cards, the buffer drawn on the timeline,
+  a marker at the busiest moment, unassigned flights shown on the timeline, a click-for-reason
+  panel, and data issues reworded for display. The API's issue text was left unchanged because
+  the tests pin it.
 
 **What I reviewed / rewrote myself:**
 - TODO: list what you read line by line, what you changed, and anything you rejected.
