@@ -64,11 +64,27 @@
   .badge.fixed { background: #fef3c7; color: var(--warn); }
   .bad-val { color: var(--bad); font-weight: 600; }
   code { font-size: 12px; }
+  .bar.moved { box-shadow: inset 0 0 0 3px #facc15; }
+  .edits { margin-top: 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .edits[hidden] { display: none; }
+  .edits .note { background: #fef9c3; border: 1px solid #facc15; border-radius: 6px; padding: 4px 10px; }
+  .move { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .move label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .move select { width: 100%; padding: 4px; font: inherit; }
+  .btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  button.btn { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; }
+  button.btn.primary { background: var(--plb); border-color: var(--plb); color: #fff; }
+  button.btn:disabled { opacity: .5; cursor: default; }
+  .error { margin-top: 8px; color: var(--bad); }
 </style>
 </head>
 <body>
 <h1>Stand allocation</h1>
 <div class="muted" id="settings"></div>
+<div class="edits" id="edits" hidden>
+  <span class="note" id="edits-note"></span>
+  <button class="btn" id="reset">Undo all moves</button>
+</div>
 
 <div class="help">
   <b>How to read this page</b>
@@ -81,6 +97,10 @@
     <li><span class="swatch sw-unassigned"></span>Red dashed bars are flights that got <b>no stand</b>.
         <span class="swatch sw-peak"></span>The orange line marks the busiest moment.</li>
     <li><b>Click any bar or table row</b> to see why the flight got that stand, or no stand.</li>
+    <li>In that panel you can <b>move the flight to another stand</b> by hand. Moves that would put two
+        aircraft on one stand, ignore the buffer, or use a stand that is too small are refused.
+        Flights you moved get a <span class="swatch" style="box-shadow:inset 0 0 0 3px #facc15"></span>yellow outline.
+        Moves are kept until the server restarts.</li>
   </ul>
 </div>
 
@@ -101,7 +121,7 @@
 </div>
 
 <h2>Flights with no stand</h2>
-<p class="sub">Every stand big enough was busy (or in its buffer) when these aircraft arrived.</p>
+<p class="sub">Each row says why the flight has no stand. Click a row to try moving it.</p>
 <table id="unassigned"><thead><tr><th>Flight</th><th>Size</th><th>On ground</th><th>Why no stand</th></tr></thead><tbody></tbody></table>
 
 <h2>Problems found in the input file</h2>
@@ -152,7 +172,7 @@ function barsHtml(items, withBuffer) {
   return items.map((a, k) => {
     const left = pct(hours(a.arrival_time)), right = pct(hours(a.departure_time));
     const top = 5 + lane[k] * (BAR_H + LANE_GAP);
-    const cls = a.status === "assigned" ? a.stand_type : "unassigned";
+    const cls = (a.status === "assigned" ? a.stand_type : "unassigned") + (a.moved ? " moved" : "");
     const label = `${a.flight_id} (${a.aircraft_size}) ${hhmm(a.arrival_time)}–${hhmm(a.departure_time)}`;
     const buf = withBuffer
       ? `<div class="buffer" style="top:${top}px;left:${right}%;width:${pct(hours(a.departure_time) + bufferMin / 60) - right}%"></div>` : "";
@@ -178,8 +198,61 @@ function select(id) {
       ${ok ? `<dt>Stand</dt><dd>${esc(a.stand_id)}, ${TYPE[a.stand_type]}${s ? `, up to ${s.max_size}` : ""}</dd>
               <dt>Blocked until</dt><dd>${hhmm(new Date(new Date(a.departure_time).getTime() + bufferMin * 60000).toISOString())} (incl. buffer)</dd>` : ""}
     </dl>
-    <div class="reason ${ok ? "" : "bad"}"><b>Why:</b> ${esc(a.reason)}</div>`;
+    <div class="reason ${ok ? "" : "bad"}"><b>Why:</b> ${esc(a.reason)}</div>
+    <div class="move">
+      <label for="move-to">Move to another stand</label>
+      <select id="move-to"><option>Checking stands…</option></select>
+      <div class="btns">
+        <button class="btn primary" id="move-go" disabled>Move</button>
+        ${ok ? '<button class="btn" id="move-off">Take off stand</button>' : ""}
+      </div>
+      <div class="error" id="move-err" role="alert"></div>
+    </div>`;
+  selectedId = id;
+  loadOptions(a);
 }
+
+// Short label for why a stand is not allowed, from the API's rule-check messages.
+const whyNot = problems => {
+  const p = problems.join(" ");
+  return /does not fit/.test(p) ? "too small" : /overlap/.test(p) ? "busy" : /buffer/.test(p) ? "inside buffer" : "not allowed";
+};
+
+async function loadOptions(a) {
+  const opts = await fetch(`/allocations/${encodeURIComponent(a.flight_id)}/options`).then(r => r.json());
+  if (selectedId !== a.flight_id) return;  // the user clicked another flight meanwhile
+  const sel = document.getElementById("move-to");
+  sel.innerHTML = opts.map(o => {
+    const here = o.stand_id === a.stand_id;
+    const note = here ? "current stand" : o.allowed ? "free" : whyNot(o.problems);
+    return `<option value="${esc(o.stand_id)}" ${o.allowed && !here ? "" : "disabled"}>
+      ${esc(o.stand_id)} · ${o.stand_type === "PLB" ? "PLB" : "Remote"} · up to ${o.max_size} · ${note}</option>`;
+  }).join("");
+  const first = opts.find(o => o.allowed && o.stand_id !== a.stand_id);
+  if (first) sel.value = first.stand_id;
+  else sel.insertAdjacentHTML("afterbegin", '<option selected disabled>No other stand is free for this flight</option>');
+  const go = document.getElementById("move-go");
+  go.disabled = !first;
+  go.onclick = () => doMove(a.flight_id, sel.value);
+  const off = document.getElementById("move-off");
+  if (off) off.onclick = () => doMove(a.flight_id, null);
+}
+
+async function doMove(flightId, standId) {
+  const r = await fetch(`/allocations/${encodeURIComponent(flightId)}/move`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stand_id: standId }) });
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}));
+    const d = body.detail || {};
+    document.getElementById("move-err").textContent =
+      (d.message || d || "Move failed.") + (d.problems ? " " + d.problems.join("; ") : "");
+    return;
+  }
+  await main();
+  select(flightId);
+}
+
+let selectedId = null, wired = false;
 
 async function main() {
   const res = await Promise.all(
@@ -229,17 +302,31 @@ async function main() {
       <div class="track" style="min-height:${10 + n * (BAR_H + LANE_GAP)}px">${barsHtml(un, false)}</div><div class="util"></div></div>`);
   }
   document.getElementById("timeline").innerHTML = `<div class="gridwrap">${grid}</div>` + rows.join("");
-  document.getElementById("timeline").addEventListener("click", e => {
-    const b = e.target.closest(".bar"); if (b) select(b.dataset.id);
-  });
 
   document.querySelector("#unassigned tbody").innerHTML = un.map(a =>
     `<tr class="click" data-id="${esc(a.flight_id)}"><td><b>${esc(a.flight_id)}</b></td><td>${a.aircraft_size}</td>
      <td>${hhmm(a.arrival_time)}–${hhmm(a.departure_time)}</td><td>${esc(a.reason)}</td></tr>`).join("")
     || `<tr><td colspan="4" class="muted">None. Every flight got a stand.</td></tr>`;
-  document.querySelector("#unassigned tbody").addEventListener("click", e => {
-    const r = e.target.closest("tr[data-id]"); if (r) select(r.dataset.id);
-  });
+
+  const moved = allocs.filter(a => a.moved).length;
+  document.getElementById("edits").hidden = !moved;
+  document.getElementById("edits-note").textContent =
+    `${moved} flight${moved === 1 ? "" : "s"} moved by hand. Numbers below include your moves.`;
+
+  if (!wired) {  // main() re-runs after every move; listeners are attached once
+    wired = true;
+    document.getElementById("timeline").addEventListener("click", e => {
+      const b = e.target.closest(".bar"); if (b) select(b.dataset.id);
+    });
+    document.querySelector("#unassigned tbody").addEventListener("click", e => {
+      const r = e.target.closest("tr[data-id]"); if (r) select(r.dataset.id);
+    });
+    document.getElementById("reset").addEventListener("click", async () => {
+      await fetch("/reset", { method: "POST" });
+      await main();
+      if (selectedId) select(selectedId);
+    });
+  }
 
   const cols = ["flight_id", "aircraft_size", "arrival_time", "departure_time"];
   document.querySelector("#issues tbody").innerHTML = issues.map(i => {

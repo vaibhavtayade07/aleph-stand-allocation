@@ -18,8 +18,9 @@ stand_alloc/allocator.py   greedy assignment → one Allocation per flight
         │
 stand_alloc/metrics.py     6 metrics, each with its own description + scope
         │
-stand_alloc/api.py         FastAPI; builds the plan once at start-up, serves JSON
-static/index.html          optional one-page view: timeline per stand, unassigned, data issues
+stand_alloc/api.py         FastAPI; builds the plan once at start-up, serves JSON,
+                           accepts manual moves (each re-checked by check_hard_rules)
+static/index.html          one-page view: timeline per stand, unassigned, data issues, move a flight by hand
 ```
 
 | File | Job |
@@ -30,7 +31,7 @@ static/index.html          optional one-page view: timeline per stand, unassigne
 | `stand_alloc/allocator.py` | Allocation and the hard-rule checker |
 | `stand_alloc/metrics.py` | Metrics |
 | `stand_alloc/api.py` | HTTP API |
-| `tests/` | pytest (34 tests) |
+| `tests/` | pytest (40 tests) |
 
 Safety net: at start-up the API runs `check_hard_rules()` on the plan and **refuses to start**
 if any rule is broken. A wrong plan that looks right is worse than no plan.
@@ -158,7 +159,15 @@ or a small ILP) fixes both. It is listed under "next".
 | `GET /stands` | All valid stands (used by the page) |
 | `GET /metrics` | The metrics below plus the settings used (buffer, window) |
 | `GET /data-issues` | Every fixed or dropped row: file, line, action, reasons, raw row |
+| `GET /allocations/{flight_id}/options` | Every stand, with `allowed` and the rule problems a move there would cause |
+| `POST /allocations/{flight_id}/move` | Body `{"stand_id": "R02"}` (or `null` to take it off its stand). Applied only if `check_hard_rules` passes on the whole new plan; otherwise **409** with the problems and the plan is unchanged. Metrics are recomputed. Moved flights show `"moved": true` |
+| `POST /reset` | Drop all manual moves and return to the computed plan |
 | `GET /` | The one-page view |
+
+**Manual moves** are for a planner who knows something the algorithm does not (an airline asking for
+a bridge, a stand closed for works). The same hard-rule checker that guards start-up guards every
+move, so a planner cannot create a double-booking, skip the buffer or use a stand that is too small.
+Moves are kept in memory only: a restart, or `POST /reset`, goes back to the computed plan.
 
 ### Metrics
 

@@ -132,3 +132,21 @@ def check_hard_rules(allocations: list[Allocation],
                     f"{nxt.flight.flight_id} (buffer is {buffer})"
                 )
     return violations
+
+
+def move(allocations: list[Allocation], flight_id: str,
+         stand: Stand | None) -> list[Allocation]:
+    """Return a copy of the plan with one flight moved by a planner (stand=None: no stand).
+
+    It does not check the rules; run check_hard_rules on the result before using it.
+    Raises KeyError if the flight is not in the plan.
+    """
+    old = next((a for a in allocations if a.flight.flight_id == flight_id), None)
+    if old is None:
+        raise KeyError(flight_id)
+    was = old.stand.stand_id if old.stand else "no stand"
+    if stand is None:
+        new = Allocation(old.flight, None, UNASSIGNED, f"moved off {was} by a planner")
+    else:
+        new = Allocation(old.flight, stand, ASSIGNED, f"moved by a planner (was {was})")
+    return [new if a is old else a for a in allocations]
