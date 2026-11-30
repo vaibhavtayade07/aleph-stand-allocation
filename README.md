@@ -202,17 +202,16 @@ and scope in the JSON.
 
 ## 8. Use of AI
 
-> **⚠ Fill this in honestly before submitting. It must describe what *you* did.**
-> The parts below marked *(fact)* describe how this code was produced. The TODO lines are yours to complete.
 
-**Tools:** Claude Code (Anthropic, model Claude Opus 5.5) in the Claude desktop app. *(fact)*
 
-**What it was used for** *(fact)*: reading the brief. Proposing the structure (one file per concern,
+**Tools:** Claude Code (Anthropic, model Claude Opus 5.5) in the Claude desktop app. 
+
+**What it was used for** : reading the brief. Proposing the structure (one file per concern,
 settings in `config.py`). Writing the first version of every file: generator, loader, allocator,
 metrics, API, HTML page, tests and this README draft. It also ran the tests and opened the page
 in a browser to check that it rendered.
 
-**What the AI got wrong or changed along the way** *(fact, from the session)*:
+**What the AI got wrong or changed along the way** :
 - Its first data set (11 stands, 45 flights) left 30% of flights unassigned, which made the PLB
   preference almost meaningless. It was tuned to 14 stands and 40 flights (3 unassigned).
 - The first allocator tracked "stand never used" with a `datetime.min` sentinel plus a separate set,
@@ -225,10 +224,27 @@ in a browser to check that it rendered.
   a marker at the busiest moment, unassigned flights shown on the timeline, a click-for-reason
   panel, and data issues reworded for display. The API's issue text was left unchanged because
   the tests pin it.
+- When the manual-move feature was added, the AI caught its own risks while building it: two moves
+  at the same moment could lose one (fixed with a lock), and a move could break a hard rule (every
+  move now re-runs `check_hard_rules` on the whole plan and is refused with 409 if it fails).
 
 **What I reviewed / rewrote myself:**
-- TODO: list what you read line by line, what you changed, and anything you rejected.
-- TODO: anything you would explain differently in the follow-up call.
+- I did not write the code myself; I directed and checked it. I ran the tests and the API and used
+  the page as a planner would. I found it hard to understand and had it reworked (legend,
+  plain-language summary, click-for-reason panel). I then flagged that the data-issues table still
+  read like code, which led to showing short times and plain reasons.
+- I noticed the tool was view-only: a planner could not override a decision. I decided to add
+  manual moves, with the rule that a move must never break a hard rule. Every move is re-checked by
+  `check_hard_rules` and refused if it would. Moves are kept in memory only.
+- I tested the plan by hand with the move feature. For each flight with no stand I read its size
+  and ground time in the details panel, found the stands big enough for it, and tried moving the
+  flights on those stands to make room. Moving KL100 (M, 06:55–08:00) onto R04 only pushed BQ162
+  (M, 06:25–07:25) off, and BQ162 could not go to R07, which looks free later in the morning but
+  has BQ125 on it from 06:35 to 07:25. Conclusion: at the 06:55–07:05 peak there are not enough
+  stands, so a manual move only changes which flight waits; it cannot fix the shortage.
+- Follow-up call: the 3 unassigned flights are a capacity problem at 06:55 (14 aircraft, 14 stands,
+  plus the 15-min buffer), not an allocator bug. Greedy was chosen because it is easy to explain;
+  section 5 shows where it loses PLB use, and section 9 how an ILP would fix that.
 
 ## 9. What I would do next with 1 more day
 
