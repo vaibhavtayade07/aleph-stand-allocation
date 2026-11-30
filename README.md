@@ -4,6 +4,10 @@ Assigns parked aircraft to airport stands for one 6-hour window (06:00–12:00 U
 without ever breaking the hard rules, and explains every decision: why a row was dropped,
 why a flight got a given stand, why a flight got no stand.
 
+**Video walkthrough (1 min):** the problem first, then how the system solves it.
+
+[![Watch the 1-minute explainer](docs/explainer-poster.jpg)](docs/stand-allocation-explainer.mp4)
+
 ---
 
 ## 1. What I built
@@ -204,7 +208,10 @@ and scope in the JSON.
 
 
 
-**Tools:** Claude Code (Anthropic, model Claude Opus 5.5) in the Claude desktop app. 
+**Tools:** Claude Code (Anthropic, model Claude Opus 5.5) in the Claude desktop app.
+The explainer video in `docs/` was also made with AI: Claude Code wrote the script and built it with
+HyperFrames (HTML rendered to video) from the app's real output; the voiceover was generated locally
+with VoiceStudio (OmniVoice), and the background music came from the HeyGen catalog. 
 
 **What it was used for** : reading the brief. Proposing the structure (one file per concern,
 settings in `config.py`). Writing the first version of every file: generator, loader, allocator,
